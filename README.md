@@ -22,7 +22,7 @@ curl -X POST https://your-domain/api/links \
   -d '{"url":"https://example.com/my-cv","alias":"cv"}'
 ```
 
-An alias is 3 to 32 letters, digits, hyphens or underscores. Without one you get a random 7-character code.
+An alias is 3 to 32 letters, digits, hyphens or underscores. Without one you get a random 7-character code, and asking again for the same `url` returns the same link (200 instead of 201). Links with an alias or an expiry are always new.
 
 ## How it works
 
@@ -44,6 +44,7 @@ An alias is 3 to 32 letters, digits, hyphens or underscores. Without one you get
 - **If Redis is unreachable, redirects still work** from Postgres. Deleting returns an error so you know to retry, because Redis may still hold the link for up to an hour.
 - **Rate limits are per replica**, so two replicas allow twice as many attempts.
 - **Click counts include bots.**
+- **A reused link has one click count**, however many times it was shared.
 
 ## Run it locally
 
@@ -81,6 +82,6 @@ This measures the server answering mostly from memory. It leaves out the visitor
 | `REDIS_URL` | `${{Redis.REDIS_URL}}` |
 | `PUBLIC_BASE_URL` | Your short domain, such as `https://example.link` |
 | `API_TOKEN_HASH` | The hash from `npm run token` |
-| `CLIENT_IP_HEADER` | `x-real-ip` |
+| `CLIENT_IP_HEADER` | `x-real-ip`, or `cf-connecting-ip` when the domain goes through Cloudflare's proxy |
 
 Tables are created on first start.

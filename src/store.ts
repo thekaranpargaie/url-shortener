@@ -52,17 +52,32 @@ export class Store {
         count bigint not null,
         primary key (code, day)
       );
+      -- Links made without an alias or expiry. At most one is live for each url, so sharing it again reuses it.
+      alter table links add column if not exists reusable boolean not null default false;
+      create unique index if not exists links_reusable_url on links (url) where reusable and deleted_at is null;
       commit;
     `);
   }
 
-  /** Returns null when the code is taken. Deleted codes stay taken, so an old link can never be repointed. */
-  async insert(code: string, url: string, expiresAt: Date | null): Promise<Link | null> {
+  /**
+   * Returns null when the code is taken, or when a reusable link for the url already exists.
+   * Deleted codes stay taken, so an old link can never be repointed.
+   */
+  async insert(code: string, url: string, expiresAt: Date | null, reusable: boolean): Promise<Link | null> {
     const { rows } = await this.db.query(
-      `insert into links (code, url, expires_at) values ($1, $2, $3)
-       on conflict (code) do nothing
+      `insert into links (code, url, expires_at, reusable) values ($1, $2, $3, $4)
+       on conflict do nothing
        returning id, code, url, created_at, expires_at`,
-      [code, url, expiresAt],
+      [code, url, expiresAt, reusable],
+    );
+    return rows[0] ? toLink(rows[0]) : null;
+  }
+
+  async findReusable(url: string): Promise<Link | null> {
+    const { rows } = await this.db.query(
+      `select id, code, url, created_at, expires_at from links
+       where url = $1 and reusable and deleted_at is null`,
+      [url],
     );
     return rows[0] ? toLink(rows[0]) : null;
   }

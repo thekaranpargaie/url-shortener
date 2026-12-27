@@ -17,7 +17,7 @@ async function create(replica: 0 | 1): Promise<string> {
     headers: { ...AUTH, "content-type": "application/json" },
     body: JSON.stringify({ url: "https://example.com/" }),
   });
-  assert.equal(response.status, 201);
+  assert.ok(response.ok);
   return ((await response.json()) as { code: string }).code;
 }
 
@@ -59,6 +59,11 @@ test("a link made on one replica works on the other, and stops when deleted", as
   // The other replica may answer from memory for up to 5 seconds.
   await new Promise((resolve) => setTimeout(resolve, 5_200));
   assert.equal((await visit(1, code)).status, 404);
+});
+
+test("both replicas give one link for the same url, even at the same moment", async () => {
+  const codes = await Promise.all(Array.from({ length: 20 }, (_, i) => create(i % 2 ? 1 : 0)));
+  assert.equal(new Set(codes).size, 1);
 });
 
 test("clicks are saved when a server is told to stop", async () => {

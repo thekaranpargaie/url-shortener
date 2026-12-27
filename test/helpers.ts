@@ -24,6 +24,10 @@ export class FakeRedis implements Redis {
   }
 }
 
+let pages = 0;
+/** A url no other test has used, because the same url gives the same link. */
+export const fresh = () => `https://example.com/fresh/${pages++}`;
+
 /** Each call is one replica: its own memory, sharing whatever database and Redis it is given. */
 export function replica(db: Db, redis?: Redis) {
   const store = new Store(db);

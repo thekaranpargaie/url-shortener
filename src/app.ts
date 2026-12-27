@@ -132,9 +132,14 @@ export function buildApp(options: AppOptions): FastifyInstance {
           const expiry = expiresAt === undefined ? null : parseExpiry(expiresAt, Date.now());
           const fixedCode = alias === undefined ? null : parseAlias(alias);
 
+          const reusable = !fixedCode && !expiry;
+
           let link: Link | null = null;
           for (let i = 0; !link && i < (fixedCode ? 1 : CREATE_ATTEMPTS); i++) {
-            link = await store.insert(fixedCode ?? randomCode(), url, expiry);
+            // Looked up on every try: when two requests race, the one that loses finds the winner's link.
+            const existing = reusable ? await store.findReusable(url) : null;
+            if (existing) return present(existing);
+            link = await store.insert(fixedCode ?? randomCode(), url, expiry, reusable);
           }
           if (!link) {
             if (fixedCode) return reply.code(409).send({ error: "alias is already taken" });

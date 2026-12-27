@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../src/store.ts";
 import { Store } from "../src/store.ts";
-import { AUTH, FakeRedis, replica } from "./helpers.ts";
+import { AUTH, FakeRedis, fresh, replica } from "./helpers.ts";
 
 let pglite: PGlite;
 let db: Db;
@@ -101,10 +101,46 @@ test("an alias can be used once, even after it is deleted", async () => {
   assert.equal((await create({ url: "https://example.com/2", alias: "my-cv" })).statusCode, 409);
 });
 
+test("the same url reuses one link, until that link is deleted", async () => {
+  const { app, create } = replica(db);
+  const url = `${fresh()}#student.screens.6`;
+  const first = await create({ url });
+  assert.equal(first.statusCode, 201);
+  const again = await create({ url });
+  assert.equal(again.statusCode, 200);
+  assert.deepEqual(again.json(), first.json());
+  assert.equal((await app.inject(`/${first.json().code}`)).headers.location, url);
+
+  await app.inject({ method: "DELETE", url: `/api/links/${first.json().code}`, headers: AUTH });
+  const replaced = await create({ url });
+  assert.equal(replaced.statusCode, 201);
+  assert.notEqual(replaced.json().code, first.json().code);
+});
+
+test("people sharing the same url at the same moment get one link", async () => {
+  const url = fresh();
+  const links = await Promise.all(Array.from({ length: 10 }, () => replica(db).create({ url })));
+  assert.equal(new Set(links.map((link) => link.json().code)).size, 1);
+  assert.equal(links.filter((link) => link.statusCode === 201).length, 1);
+});
+
+test("links with an alias or an expiry are never reused", async () => {
+  const { create } = replica(db);
+  const url = fresh();
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const codes = [];
+  for (const more of [{ alias: "special" }, { expiresAt }, { expiresAt }, {}]) {
+    const link = await create({ url, ...more });
+    assert.equal(link.statusCode, 201);
+    codes.push(link.json().code);
+  }
+  assert.equal(new Set(codes).size, 4);
+});
+
 test("an expired link stops working", async () => {
   const { app, create } = replica(db);
   const expiresAt = new Date(Date.now() + 300).toISOString();
-  const { code } = (await create({ url: "https://example.com", expiresAt })).json();
+  const { code } = (await create({ url: fresh(), expiresAt })).json();
   assert.equal((await app.inject(`/${code}`)).statusCode, 302);
   await new Promise((resolve) => setTimeout(resolve, 350));
   assert.equal((await app.inject(`/${code}`)).statusCode, 404);
@@ -114,7 +150,7 @@ test("an expired link stops working", async () => {
 test("a deleted link stops working on replicas that read it from Redis", async () => {
   const redis = new FakeRedis();
   const first = replica(db, redis);
-  const { code } = (await first.create({ url: "https://example.com" })).json();
+  const { code } = (await first.create({ url: fresh() })).json();
   assert.equal((await replica(db, redis).app.inject(`/${code}`)).statusCode, 302);
   assert.equal((await first.app.inject({ method: "DELETE", url: `/api/links/${code}`, headers: AUTH })).statusCode, 204);
   assert.equal((await first.app.inject(`/${code}`)).statusCode, 404);
@@ -124,7 +160,7 @@ test("a deleted link stops working on replicas that read it from Redis", async (
 test("a lookup that overlaps a delete does not bring the link back", async () => {
   const redis = new FakeRedis();
   const setup = replica(db);
-  const { code } = (await setup.create({ url: "https://example.com" })).json();
+  const { code } = (await setup.create({ url: fresh() })).json();
 
   // Hold the slow replica's answer from Postgres until the delete is done.
   let release = () => {};
@@ -152,7 +188,7 @@ test("redirects and new links keep working when Redis is down", async () => {
   const redis = new FakeRedis();
   redis.down = true;
   const { create } = replica(db, redis);
-  const created = await create({ url: "https://example.com" });
+  const created = await create({ url: fresh() });
   assert.equal(created.statusCode, 201);
   assert.equal((await replica(db, redis).app.inject(`/${created.json().code}`)).statusCode, 302);
 });
@@ -160,7 +196,7 @@ test("redirects and new links keep working when Redis is down", async () => {
 test("a delete that cannot clear Redis reports failure, and a retry finishes it", async () => {
   const redis = new FakeRedis();
   const { app, create } = replica(db, redis);
-  const { code } = (await create({ url: "https://example.com" })).json();
+  const { code } = (await create({ url: fresh() })).json();
   const remove = () => app.inject({ method: "DELETE", url: `/api/links/${code}`, headers: AUTH });
   redis.down = true;
   assert.equal((await remove()).statusCode, 500);
@@ -172,7 +208,7 @@ test("a delete that cannot clear Redis reports failure, and a retry finishes it"
 test("guessing codes is limited per address, and does not fill Redis", async () => {
   const redis = new FakeRedis();
   const { app, create } = replica(db, redis);
-  const { code } = (await create({ url: "https://example.com" })).json();
+  const { code } = (await create({ url: fresh() })).json();
   const visit = (path: string, ip: string) => app.inject({ url: path, headers: { "x-real-ip": ip } });
   for (let i = 0; i < 60; i++) assert.equal((await visit(`/guess${i}`, "2.2.2.2")).statusCode, 404);
   assert.equal((await visit("/guess-more", "2.2.2.2")).statusCode, 429);
@@ -189,7 +225,7 @@ test("counts clicks in batches, and keeps them when a save fails", async () => {
       failing && text.includes("insert into clicks") ? Promise.reject(new Error("db down")) : db.query(text, params),
   };
   const { app, create, clicks, errors } = replica(flaky);
-  const { code } = (await create({ url: "https://example.com" })).json();
+  const { code } = (await create({ url: fresh() })).json();
   for (let i = 0; i < 3; i++) await app.inject(`/${code}`);
   await app.inject({ method: "HEAD", url: `/${code}` }); // link previews are not visits
   await clicks.flush();
@@ -208,7 +244,7 @@ test("counts clicks in batches, and keeps them when a save fails", async () => {
 test("lists links newest first, in pages", async () => {
   const { app, create } = replica(db);
   const codes: string[] = [];
-  for (let i = 0; i < 3; i++) codes.unshift((await create({ url: `https://example.com/${i}` })).json().code);
+  for (let i = 0; i < 3; i++) codes.unshift((await create({ url: fresh() })).json().code);
   const page = async (query: string) =>
     (await app.inject({ url: `/api/links?${query}`, headers: AUTH })).json() as { links: any[]; next: string };
   const first = await page("limit=2");

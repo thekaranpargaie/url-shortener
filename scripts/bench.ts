@@ -13,7 +13,7 @@ const codes = await Promise.all(
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ url: `https://example.com/page/${i}` }),
     });
-    if (response.status !== 201) throw new Error(`create failed: ${response.status}`);
+    if (!response.ok) throw new Error(`create failed: ${response.status}`);
     return ((await response.json()) as { code: string }).code;
   }),
 );
