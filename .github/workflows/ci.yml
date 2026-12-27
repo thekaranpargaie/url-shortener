@@ -1,0 +1,57 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+
+  real-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 15
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run test:integration
+      - run: docker build -t url-shortener .
+      - name: Load test the container
+        env:
+          BENCH_URL: http://localhost:3000
+          BENCH_TOKEN: ci-only-token
+        run: |
+          docker run -d --name app --network host -e DATABASE_URL -e REDIS_URL \
+            -e PUBLIC_BASE_URL=https://sho.rt \
+            -e API_TOKEN_HASH="$(printf %s "$BENCH_TOKEN" | sha256sum | cut -d' ' -f1)" url-shortener
+          curl -s -o /dev/null --retry 20 --retry-delay 1 --retry-all-errors "$BENCH_URL/ready-check"
+          npm run --silent bench | tee bench.txt
+          { echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: docker logs app

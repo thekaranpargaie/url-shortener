@@ -1,0 +1,31 @@
+{
+  "name": "url-shortener",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Owner-only URL shortener API: fast redirects, small attack surface",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "typecheck": "tsc",
+    "test": "node --test test/api.test.ts test/units.test.ts",
+    "test:integration": "node --test test/integration.test.ts",
+    "bench": "node scripts/bench.ts",
+    "token": "node scripts/token.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "ioredis": "^5.11.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/autocannon": "^7.12.7",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "autocannon": "^8.0.0",
+    "typescript": "^5.9.3"
+  }
+}
