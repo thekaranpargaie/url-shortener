@@ -60,6 +60,16 @@ You need Postgres running. Redis is optional: remove `REDIS_URL` to go without.
 
 `npm test` needs nothing installed: it uses an embedded Postgres and a stand-in for Redis. `npm run test:integration` starts two real servers against real Postgres and Redis. CI runs both, then load tests the Docker image and puts the numbers in the run summary.
 
+## Load test
+
+One container on a shared GitHub Actions runner, with Postgres, Redis and the load generator on the same machine. 50 connections for 20 seconds across 200 links, on 27 December 2026:
+
+| Redirects per second | Median | 99th percentile | Errors |
+| --- | --- | --- | --- |
+| 10,265 | 4 ms | 11 ms | 0 of 205,286 |
+
+This measures the server answering mostly from memory. It leaves out the visitor's network, and Railway will give different numbers.
+
 ## Deploy to Railway
 
 1. Create a project from this repo, and add Postgres and Redis to it.
