@@ -11,6 +11,7 @@ Everything under `/api` needs `Authorization: Bearer <token>`.
 | Request | What it does |
 | --- | --- |
 | `GET /:code` | Redirects (302) to the destination |
+| `GET /health` | 200 when Postgres answers, 503 when it does not. For an uptime monitor |
 | `POST /api/links` | Creates a link. Body: `url`, optional `alias`, optional `expiresAt` |
 | `GET /api/links?limit=50&before=<next>` | Lists links, newest first |
 | `GET /api/links/:code` | One link, with total clicks and its last 30 active days |

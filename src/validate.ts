@@ -4,7 +4,7 @@ const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 const CODE_LENGTH = 7;
 const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
 const MAX_URL_LENGTH = 2048;
-const RESERVED = new Set(["api"]);
+const RESERVED = new Set(["api", "health"]);
 
 export class InvalidInput extends Error {}
 

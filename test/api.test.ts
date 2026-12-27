@@ -254,6 +254,31 @@ test("lists links newest first, in pages", async () => {
   assert.equal((await app.inject({ url: "/api/links?limit=101", headers: AUTH })).statusCode, 400);
 });
 
+test("health follows the database, and many requests share one check", async () => {
+  let up = true;
+  let checks = 0;
+  const flaky: Db = {
+    query: async () => {
+      checks++;
+      if (!up) throw new Error("secret-host refused");
+      return { rows: [] };
+    },
+    exec: async () => {},
+  };
+  const { app } = replica(flaky);
+  const answers = await Promise.all(Array.from({ length: 20 }, () => app.inject("/health")));
+  for (const answer of answers) assert.equal(answer.statusCode, 200);
+  assert.equal(checks, 1);
+
+  up = false;
+  const down = await replica(flaky).app.inject("/health");
+  assert.equal(down.statusCode, 503);
+  assert.deepEqual(down.json(), { ok: false });
+
+  const { create } = replica(db);
+  assert.equal((await create({ url: fresh(), alias: "Health" })).statusCode, 400);
+});
+
 test("server errors do not leak details", async () => {
   const broken: Db = { ...db, query: () => Promise.reject(new Error("password=hunter2")) };
   const response = await replica(broken).app.inject("/abcdefg");

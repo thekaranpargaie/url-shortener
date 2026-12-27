@@ -20,6 +20,7 @@ export interface AppOptions {
 const MISSES_PER_MINUTE = 60;
 const FAILED_LOGINS_PER_MINUTE = 10;
 const CREATE_ATTEMPTS = 5;
+const HEALTH_TTL_MS = 5_000;
 
 export function buildApp(options: AppOptions): FastifyInstance {
   const { store, resolver, clicks, publicBaseUrl } = options;
@@ -74,6 +75,16 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (status < 500) return reply.code(status).send({ error: error.message });
     request.log.error(error);
     return reply.code(500).send({ error: "internal error" });
+  });
+
+  // Anyone can ask, so everyone shares one answer for a few seconds instead of each reaching Postgres.
+  let health: { ok: Promise<boolean>; until: number } | undefined;
+  app.get("/health", async (_request, reply) => {
+    if (!health || health.until <= Date.now()) {
+      health = { ok: store.ping().then(() => true, () => false), until: Date.now() + HEALTH_TTL_MS };
+    }
+    const ok = await health.ok;
+    return reply.code(ok ? 200 : 503).send({ ok });
   });
 
   app.get<{ Params: { code: string } }>("/:code", async (request, reply) => {

@@ -59,6 +59,11 @@ export class Store {
     `);
   }
 
+  /** Throws when Postgres cannot answer. */
+  async ping(): Promise<void> {
+    await this.db.query("select 1");
+  }
+
   /**
    * Returns null when the code is taken, or when a reusable link for the url already exists.
    * Deleted codes stay taken, so an old link can never be repointed.
